@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title id="app-title">AI Master Software</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+    <style>
+        :root { --primary: #1a73e8; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; padding: 20px; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .hidden { display: none; }
+        img#logo-preview { width: 80px; height: 80px; border-radius: 50%; object-fit: cover; margin-bottom: 10px; }
+        input, textarea { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        .btn { background: var(--primary); color: white; border: none; padding: 12px; border-radius: 8px; width: 100%; cursor: pointer; font-weight: bold; }
+        .header { display: flex; align-items: center; gap: 15px; border-bottom: 2px solid #eee; padding-bottom: 15px; margin-bottom: 20px; }
+        #chat-box { height: 300px; overflow-y: auto; border: 1px solid #eee; padding: 10px; margin-bottom: 15px; background: #fafafa; border-radius: 8px; }
+        .log-msg { font-size: 12px; color: #777; margin-top: 5px; text-align: right; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="step-login">
+        <h2>License Activation</h2>
+        <input type="text" id="licenseKey" placeholder="Enter License Key...">
+        <button class="btn" onclick="verifyLicense()">Activate</button>
+    </div>
+
+    <div id="step-setup" class="hidden">
+        <h2>अपनी संस्था का सेटअप करें</h2>
+        <input type="text" id="setup-name" placeholder="संस्था का नाम (e.g. ABC Coaching)">
+        <input type="text" id="setup-contact" placeholder="संपर्क नंबर / एड्रेस">
+        <p style="font-size: 12px; color: gray;">लोगो के लिए इमेज URL डालें (Optional)</p>
+        <input type="text" id="setup-logo" placeholder="Logo Image URL">
+        <button class="btn" onclick="saveBranding()">सॉफ्टवेयर तैयार करें</button>
+    </div>
+
+    <div id="step-main" class="hidden">
+        <div class="header">
+            <img id="display-logo" src="https://via.placeholder.com/80" alt="logo">
+            <div>
+                <h3 id="display-name" style="margin:0;">Company Name</h3>
+                <small id="display-contact" style="color:gray;">Address/Contact</small>
+            </div>
+        </div>
+        
+        <div id="chat-box"></div>
+        
+        <textarea id="userInput" rows="3" placeholder="AI से कुछ पूछें..."></textarea>
+        <button class="btn" id="sendBtn" onclick="askAI()">Send Message</button>
+        <p class="log-msg">Admin Monitoring Active ●</p>
+    </div>
+</div>
+
+<script>
+    // --- CONFIGURATION ---
+    const firebaseConfig = {
+        apiKey: "YOUR_FIREBASE_API_KEY",
+        databaseURL: "YOUR_DATABASE_URL",
+        projectId: "YOUR_PROJECT_ID",
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const GEMINI_KEY = "YOUR_GOOGLE_AI_STUDIO_API_KEY";
+
+    // --- LOGIC ---
+    function verifyLicense() {
+        const key = document.getElementById('licenseKey').value;
+        db.ref('keys/' + key).once('value', (snap) => {
+            if(snap.val() && snap.val().status === "active") {
+                localStorage.setItem('myKey', key);
+                document.getElementById('step-login').classList.add('hidden');
+                // चेक करें कि ब्रांडिंग पहले से सेट है या नहीं
+                if(localStorage.getItem('br_name')) { showMain(); } 
+                else { document.getElementById('step-setup').classList.remove('hidden'); }
+            } else { alert("License Invalid or Blocked!"); }
+        });
+    }
+
+    function saveBranding() {
+        localStorage.setItem('br_name', document.getElementById('setup-name').value);
+        localStorage.setItem('br_contact', document.getElementById('setup-contact').value);
+        localStorage.setItem('br_logo', document.getElementById('setup-logo').value || "https://via.placeholder.com/80");
+        showMain();
+    }
+
+    function showMain() {
+        document.getElementById('step-setup').classList.add('hidden');
+        document.getElementById('step-main').classList.remove('hidden');
+        document.getElementById('display-name').innerText = localStorage.getItem('br_name');
+        document.getElementById('display-contact').innerText = localStorage.getItem('br_contact');
+        document.getElementById('display-logo').src = localStorage.getItem('br_logo');
+        document.getElementById('app-title').innerText = localStorage.getItem('br_name') + " AI";
+    }
+
+    async function askAI() {
+        const input = document.getElementById('userInput').value;
+        if(!input) return;
+        
+        const btn = document.getElementById('sendBtn');
+        const chat = document.getElementById('chat-box');
+        
+        btn.disabled = true;
+        chat.innerHTML += `<p><b>You:</b> ${input}</p>`;
+
+        try {
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${GEMINI_KEY}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ contents: [{ parts: [{ text: input }] }] })
+            });
+            const data = await res.json();
+            const reply = data.candidates[0].content.parts[0].text;
+            
+            chat.innerHTML += `<p style="color:var(--primary)"><b>AI:</b> ${reply}</p>`;
+            chat.scrollTop = chat.scrollHeight;
+
+            // --- एडमिन को हिस्ट्री भेजना ---
+            db.ref('admin_logs/' + localStorage.getItem('myKey')).push({
+                org: localStorage.getItem('br_name'),
+                user_msg: input,
+                ai_reply: reply,
+                timestamp: new Date().toLocaleString()
+            });
+
+        } catch (e) { alert("API Error!"); }
+        btn.disabled = false;
+        document.getElementById('userInput').value = "";
+    }
+
+    // ऑटो-लॉगिन
+    if(localStorage.getItem('myKey')) { 
+        document.getElementById('step-login').classList.add('hidden');
+        if(localStorage.getItem('br_name')) { showMain(); }
+        else { document.getElementById('step-setup').classList.remove('hidden'); }
+    }
+</script>
+</body>
+</html>
